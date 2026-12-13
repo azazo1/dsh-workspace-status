@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { setImmediate } from 'node:timers/promises'
 import React, { act } from 'react'
 import { JSDOM } from 'jsdom'
 
@@ -14,13 +13,9 @@ test('同名会话的任务蓝点按 ID 更新, 重排和改名不串行, 卸载
   const dom = new JSDOM('<!doctype html><div id="root"></div>')
   const { window } = dom
   const { document } = window
-  const frames = new Map()
-  let nextFrame = 0
   const globals = {
-    window, document, MutationObserver: window.MutationObserver,
+    window, document, CSS: { escape: id => id },
     IS_REACT_ACT_ENVIRONMENT: true,
-    requestAnimationFrame(callback) { frames.set(++nextFrame, callback); return nextFrame },
-    cancelAnimationFrame(id) { frames.delete(id) },
   }
   const old = new Map()
   for (const [key, value] of Object.entries(globals)) {
@@ -43,62 +38,69 @@ test('同名会话的任务蓝点按 ID 更新, 重排和改名不串行, 卸载
     return React
   }) } }
   vm.runInNewContext(code, { ...globals, console })
-  let MarkerComponent
+  assert.ok(plugin.inject.includes('uiSession.sessionStatus'))
+  const slots = new Map()
   plugin.apply({ slots: {
     inject(name, callback) { callback() },
-    register(options, component) { MarkerComponent = component },
+    register(options, component) { slots.set(options.name, component) },
   } })
-  assert.equal(typeof MarkerComponent, 'function')
+  const MarkerComponent = slots.get('sidebar.footer.action')
+  const JobMarker = slots.get('sidebar.session.row.trailing')
   let watchCalls = 0
   let releaseCalls = 0
   const sessions = [
     { id: 's1', displayTitle: '相同标题 (1)', blank: false },
     { id: 's2', displayTitle: '相同标题 (1)', blank: false },
   ]
-  function SessionNodeItem({ session }) {
+  function SessionNodeItem({ session, useJobs }) {
     return React.createElement('span', null,
       React.createElement('div', { role: 'treeitem', 'aria-selected': false, 'data-row-key': `session:${session.id}` },
         React.createElement('span', { className: 'slot' }),
-        React.createElement('span', null, session.displayTitle),
-        React.createElement('span', null, '7d')))
+        React.createElement('span', null, React.createElement('span', null, session.displayTitle)),
+        React.createElement('span', null, React.createElement('span', null, '7d'),
+          useJobs && React.createElement(JobMarker, { sessionId: session.id, useJobs })) ))
   }
   const marker = id => document.querySelector(`${owner}[data-session-id="${id}"]`)
-  async function flush() {
-    for (let i = 0; i < 10; i++) {
-      await act(async () => {
-        await setImmediate()
-        const callbacks = [...frames.values()]
-        frames.clear()
-        for (const callback of callbacks) callback()
-        await setImmediate()
-      })
-      if (frames.size === 0) return
-    }
-    throw new Error('蓝点 DOM 更新未收敛')
-  }
-  async function render(nodes, jobsBySession, { mounted = true, known = nodes } = {}) {
+  async function render(nodes, jobsBySession, { mounted = true, known = nodes, statuses = new Map() } = {}) {
     const state = {
       ids: known.map(node => node.id),
       byId: Object.fromEntries(known.map(node => [node.id, node])),
     }
     const props = {
       useSessions: selector => selector(state),
-      useSessionStatus: selector => selector(new Map()),
-      useWorkspaces: selector => selector({ items: [] }),
-      useJobs: selector => selector({ rows: jobsBySession }),
+      useSessionStatus: selector => selector(statuses),
+      useWorkspaces: selector => selector({ items: [{ workspaceId: 'w1', sessionIds: ['s1'] }] }),
+      useJobs: selector => selector({ rows: Object.fromEntries(Object.entries(jobsBySession)
+        .map(([id, jobs]) => [id, jobs.map(job => ({ owner: id, ...job }))])) }),
       watchRows: sessionId => {
         watchCalls += 1
         return () => { releaseCalls += 1 }
       },
     }
     await act(async () => root.render(React.createElement(React.Fragment, null,
-      nodes.map(node => React.createElement(SessionNodeItem, { key: node.id, session: node })),
+      nodes.map(node => React.createElement(SessionNodeItem, {
+        key: node.id, session: node, useJobs: mounted && state.byId[node.id]?.blank === false && props.useJobs,
+      })),
       mounted && React.createElement(MarkerComponent, { key: 'plugin', ...props }),
     )))
-    await flush()
   }
 
+  await render(sessions, { s1: [{ status: 'running', owner: undefined }] }, {
+    statuses: new Map([['s1', { running: false, completionUnread: true, completionFailed: true, pendingInteraction: undefined }]]),
+  })
+  assert.equal(marker('s1'), null)
+  const style = document.querySelector('style[data-dsh-workspace-status]')
+  const workspaceRules = () => [...style.sheet.cssRules].filter(rule => rule.selectorText?.includes('workspace:w1'))
+  assert.equal(workspaceRules().length, 1)
+  assert.ok(workspaceRules()[0].style.filter)
+  await render([], {}, { known: sessions, statuses: new Map([['s1', {
+    running: true, completionUnread: true, pendingInteraction: { kind: 'approval' },
+  }]]) })
+  assert.match(workspaceRules()[0].style.animation, /pending/)
+  await render([], {}, { known: [{ ...sessions[0], running: true }, sessions[1]] })
+  assert.match(workspaceRules()[0].style.animation, /pulse/)
   await render(sessions, { s1: [{ status: 'running' }], s2: [{ status: 'completed' }] })
+  assert.ok(workspaceRules().some(rule => rule.selectorText.endsWith('::after')))
   assert.equal(marker('s1').closest('[data-row-key]').getAttribute('data-row-key'), 'session:s1')
   assert.equal(marker('s2'), null)
   const first = marker('s1')
@@ -125,7 +127,6 @@ test('同名会话的任务蓝点按 ID 更新, 重排和改名不串行, 卸载
   grouped.setAttribute('data-row-key', 'workspace:w1')
   grouped.innerHTML = '<span>相同标题 (1)</span>'
   document.body.append(foreign, grouped)
-  await flush()
   assert.equal(foreign.querySelector(owner), null)
   assert.equal(grouped.querySelector(owner), null)
   await render(sessions, { s1: [{ status: 'running' }], s2: [{ status: 'running' }] }, {

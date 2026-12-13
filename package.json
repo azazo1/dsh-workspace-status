@@ -22,6 +22,7 @@
       "inject": [
         "@deepseek-ai/dsh-api-job-controller",
         "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
@@ -32,18 +33,23 @@
     "test": "node --test test/*.test.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.0",
-    "react": "^18.2.0 || ^19.0.0"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.0",
-    "@types/react": "^18.3.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-api-job-controller": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-session-status": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
+    "@types/react": "~19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "jsdom": "^26.1.0",
     "tsdown": "^0.15.0",
     "typescript": "^5.9.0"
   },
-  "engines": { "node": ">=22.19.0" },
+  "engines": { "node": ">=22.19.0", "dsh": "^0.3.0-rc.1" },
   "license": "MIT"
 }

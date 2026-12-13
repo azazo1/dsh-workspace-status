@@ -1,46 +1,19 @@
-import { type JobsBySession, type SessionStatusMap, type SessionSummary, type WorkspaceView } from './model.ts';
-/** 会话列表快照中本插件读取的行摘要与后台任务镜像. */
-interface SessionListState {
-    byId: Readonly<Record<string, SessionSummary | undefined>>;
-    ids: readonly string[];
-}
-interface WorkspaceListState {
-    items: readonly WorkspaceView[];
-}
-interface SlotProps {
-    useSessions: <Selected>(selector: (state: SessionListState) => Selected) => Selected;
-    useSessionStatus: <Selected>(selector: (state: SessionStatusMap) => Selected) => Selected;
-    useWorkspaces: <Selected>(selector: (state: WorkspaceListState) => Selected) => Selected;
-    useJobs: <Selected>(selector: (state: {
-        rows: JobsBySession;
-    }) => Selected) => Selected;
-    watchRows: (sessionId: string) => () => void;
-}
+import type { IJobs } from '@deepseek-ai/dsh-api-job-controller/client';
 export declare const inject: string[];
 export declare function apply(ctx: {
     slots: {
         inject: (name: string, callback: () => unknown) => unknown;
-        register: (options: {
+        register: <Props>(options: {
             name: string;
             id: string;
             order: number;
-            inject?: () => {
+            inject: () => {
                 hooks: {
-                    jobs: {
-                        getSnapshot: () => unknown;
-                        subscribe: (listener: () => void) => () => void;
-                    };
+                    jobs: IJobs['state'];
                 };
-                watchRows: (sessionId: string) => () => void;
+                watchRows?: IJobs['watchRows'];
             };
-        }, component: (props: SlotProps) => unknown) => unknown;
+        }, component: (props: Props) => unknown) => unknown;
     };
-    jobs: {
-        state: {
-            getSnapshot: () => unknown;
-            subscribe: (listener: () => void) => () => void;
-        };
-        watchRows: (sessionId: string) => () => void;
-    };
+    jobs: IJobs;
 }): void;
-export {};
