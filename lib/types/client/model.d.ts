@@ -3,13 +3,15 @@
  * workspace 目录行需要呈现的标记.
  */
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client';
-import type { SessionId } from '@deepseek-ai/dsh-session/types';
+import type { SessionId, SessionOrigin } from '@deepseek-ai/dsh-session/types';
 import type { JobsSnapshot } from '@deepseek-ai/dsh-api-job-controller/client';
 /** 会话列表行中本插件用到的字段子集. */
 export interface SessionSummary {
     /** 尚未产生内容的占位会话不标记. */
     readonly blank?: boolean;
     readonly running?: boolean;
+    /** 侧对话和子代理不显示为目录树中的会话行. */
+    readonly origin?: SessionOrigin;
 }
 /** 一个 workspace 及其归属的会话 id. */
 export interface WorkspaceView {
@@ -34,6 +36,7 @@ export interface WorkspaceStatus {
  * @param sessions - 会话列表快照.
  * @param sessionStatuses - 会话运行态与待处理交互快照.
  * @param jobsBySession - 每个会话可见的后台任务.
+ * @param archivedSessionIds - 不属于普通目录行的归档会话.
  * @returns 该 workspace 行需要呈现的事实.
  */
-export declare function workspaceStatus(workspace: WorkspaceView, sessions: Readonly<Record<string, SessionSummary | undefined>>, sessionStatuses: SessionStatusSnapshot, jobsBySession: JobsSnapshot['rows']): WorkspaceStatus;
+export declare function workspaceStatus(workspace: WorkspaceView, sessions: Readonly<Record<string, SessionSummary | undefined>>, sessionStatuses: SessionStatusSnapshot, jobsBySession: JobsSnapshot['rows'], archivedSessionIds?: readonly SessionId[]): WorkspaceStatus;

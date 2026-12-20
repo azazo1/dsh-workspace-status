@@ -46,6 +46,55 @@ test('同名会话的任务蓝点按 ID 更新, 重排和改名不串行, 卸载
   } })
   const MarkerComponent = slots.get('sidebar.footer.action')
   const JobMarker = slots.get('sidebar.session.row.trailing')
+  let statusSnapshot = new Map()
+  const statusListeners = new Set()
+  const subscribeStatus = listener => {
+    statusListeners.add(listener)
+    return () => statusListeners.delete(listener)
+  }
+  const getStatus = () => statusSnapshot
+  let workspaceSnapshot = { items: [{ workspaceId: 'w1', sessionIds: ['s1'] }], archivedSessionIds: [] }
+  const workspaceListeners = new Set()
+  const useWorkspaces = selector => selector(React.useSyncExternalStore(listener => {
+    workspaceListeners.add(listener)
+    return () => workspaceListeners.delete(listener)
+  }, () => workspaceSnapshot))
+  const useSessionStatus = (selector, equal) => {
+    const instRef = React.useRef(null)
+    if (instRef.current === null) instRef.current = { hasValue: false, value: null }
+    const inst = instRef.current
+    const getSelection = React.useMemo(() => {
+      let hasMemo = false
+      let memoizedSnapshot
+      let memoizedSelection
+      return () => {
+        const nextSnapshot = getStatus()
+        if (!hasMemo) {
+          hasMemo = true
+          memoizedSnapshot = nextSnapshot
+          const nextSelection = selector(nextSnapshot)
+          if (equal !== undefined && inst.hasValue && equal(inst.value, nextSelection)) {
+            return (memoizedSelection = inst.value)
+          }
+          return (memoizedSelection = nextSelection)
+        }
+        if (Object.is(memoizedSnapshot, nextSnapshot)) return memoizedSelection
+        const nextSelection = selector(nextSnapshot)
+        if (equal !== undefined && equal(memoizedSelection, nextSelection)) {
+          memoizedSnapshot = nextSnapshot
+          return memoizedSelection
+        }
+        memoizedSnapshot = nextSnapshot
+        return (memoizedSelection = nextSelection)
+      }
+    }, [selector, equal])
+    const value = React.useSyncExternalStore(subscribeStatus, getSelection)
+    React.useEffect(() => {
+      inst.hasValue = true
+      inst.value = value
+    }, [value])
+    return value
+  }
   let watchCalls = 0
   let releaseCalls = 0
   const sessions = [
@@ -61,15 +110,19 @@ test('同名会话的任务蓝点按 ID 更新, 重排和改名不串行, 卸载
           useJobs && React.createElement(JobMarker, { sessionId: session.id, useJobs })) ))
   }
   const marker = id => document.querySelector(`${owner}[data-session-id="${id}"]`)
-  async function render(nodes, jobsBySession, { mounted = true, known = nodes, statuses = new Map() } = {}) {
+  async function render(nodes, jobsBySession, {
+    mounted = true, known = nodes, statuses = new Map(), archived = [],
+  } = {}) {
+    statusSnapshot = statuses
+    workspaceSnapshot = { items: [{ workspaceId: 'w1', sessionIds: ['s1'] }], archivedSessionIds: archived }
     const state = {
       ids: known.map(node => node.id),
       byId: Object.fromEntries(known.map(node => [node.id, node])),
     }
     const props = {
       useSessions: selector => selector(state),
-      useSessionStatus: selector => selector(statuses),
-      useWorkspaces: selector => selector({ items: [{ workspaceId: 'w1', sessionIds: ['s1'] }] }),
+      useSessionStatus,
+      useWorkspaces,
       useJobs: selector => selector({ rows: Object.fromEntries(Object.entries(jobsBySession)
         .map(([id, jobs]) => [id, jobs.map(job => ({ owner: id, ...job }))])) }),
       watchRows: sessionId => {
@@ -93,6 +146,37 @@ test('同名会话的任务蓝点按 ID 更新, 重排和改名不串行, 卸载
   const workspaceRules = () => [...style.sheet.cssRules].filter(rule => rule.selectorText?.includes('workspace:w1'))
   assert.equal(workspaceRules().length, 1)
   assert.ok(workspaceRules()[0].style.filter)
+  // 仅通过状态订阅发布已读, 会话列表和父组件保持不变.
+  await act(async () => {
+    statusSnapshot = new Map([['s1', { running: false, completionUnread: false }]])
+    for (const listener of statusListeners) listener()
+  })
+  assert.equal(workspaceRules().length, 0)
+  // 隐藏会话仍有未读记录, 但目录颜色只取普通可见会话.
+  await render(sessions, {}, { statuses: new Map([['s1', { running: false, completionUnread: true }]]) })
+  assert.equal(workspaceRules().length, 1)
+  await act(async () => {
+    workspaceSnapshot = { ...workspaceSnapshot, archivedSessionIds: ['s1'] }
+    for (const listener of workspaceListeners) listener()
+  })
+  assert.equal(workspaceRules().length, 0)
+  await act(async () => {
+    workspaceSnapshot = { ...workspaceSnapshot, archivedSessionIds: [] }
+    for (const listener of workspaceListeners) listener()
+  })
+  assert.equal(workspaceRules().length, 1)
+  await act(async () => {
+    statusSnapshot = new Map([['s1', { running: false, completionUnread: false }]])
+    for (const listener of statusListeners) listener()
+  })
+  assert.equal(workspaceRules().length, 0)
+  for (const origin of ['side', 'subagent']) {
+    await render([], {}, {
+      known: [{ ...sessions[0], origin }, sessions[1]],
+      statuses: new Map([['s1', { running: false, completionUnread: true }]]),
+    })
+    assert.equal(workspaceRules().length, 0)
+  }
   await render([], {}, { known: sessions, statuses: new Map([['s1', {
     running: true, completionUnread: true, pendingInteraction: { kind: 'approval' },
   }]]) })

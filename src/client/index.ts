@@ -18,6 +18,7 @@ interface SessionListState {
 
 interface WorkspaceListState {
   items: readonly WorkspaceView[]
+  archivedSessionIds: readonly SessionId[]
 }
 
 interface SlotProps {
@@ -30,6 +31,7 @@ interface SlotProps {
 
 function WorkspaceState(props: SlotProps) {
   const workspaces = props.useWorkspaces(state => state.items)
+  const archivedSessionIds = props.useWorkspaces(state => state.archivedSessionIds)
   const sessionIds = props.useSessions(state => state.ids)
   const sessions = props.useSessions(state => state.byId)
   const sessionStatuses = props.useSessionStatus((state: SessionStatusSnapshot) => state)
@@ -64,6 +66,7 @@ function WorkspaceState(props: SlotProps) {
     sessions,
     sessionStatuses,
     jobsBySession,
+    archivedSessionIds,
   ))
 
   return createElement('style', { 'data-dsh-workspace-status': 'true' }, styleSheet(statuses))
